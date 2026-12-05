@@ -1,18 +1,17 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -fPIC -I.
-LDFLAGS = -shared
-LIB_NAME = libFast3D.so
-APP_NAME = out
+CFLAGS = -g -Wall -Wextra -fPIC -I.
+NAME = cmi-agi
+BUILD_DIR = ./build
 
-all: $(LIB_NAME) $(APP_NAME)
+all: $(NAME)
 
-$(LIB_NAME): Fast3D.c Fast3D.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ Fast3D.c -lm
-
-$(APP_NAME): main.c Fast3D.h $(LIB_NAME)
-	$(CC) $(CFLAGS) -g -o $@ main.c -D_USE_X11 -D_GUI_SUPPORT -L. -lFast3D -lpthread -lX11 -lm -Wl,-rpath,'$$ORIGIN'
+$(NAME): $(LIB_NAME)
+	$(CC) $(CFLAGS) -c -o $(BUILD_DIR)/WM_X11.o ./WindowManager/X11/WindowManagerX11.c -D_W_X11 -D_WM_STD__X11 -lX11
+	$(CC) $(CFLAGS) -c -o $(BUILD_DIR)/EM.o ./EntityManager/EntityManager.c -lpthread
+	$(CC) $(CFLAGS) -c -o $(BUILD_DIR)/saveInterpreter.o ./SaveFileInterpreter/saveInterpreter.c -D_DEBUG
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/$@ main.c $(BUILD_DIR)/WM_X11.o $(BUILD_DIR)/EM.o -D_W_X11 $(BUILD_DIR)/saveInterpreter.o -D_WM_STD__X11 -D_GUI_SUPPORT -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' -lFast3D -lpthread -lX11 -lm
 
 clean:
-	rm -f $(LIB_NAME) $(APP_NAME)
+	rm -f $(BUILD_DIR)/*
 
 .PHONY: all clean

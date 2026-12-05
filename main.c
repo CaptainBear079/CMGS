@@ -1,379 +1,544 @@
-//
-// CMI-AGI v0.0.0
-// Chaotic Much Intelligent is a AI project focusing on AGI
-//
-
-// Includes
-#include <stdio.h>
-#include <stdint.h>
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
-#include <pthread.h>
-
-// Libraries
-#ifdef _USE_X11
-#include <X11/Xlib.h> // X11 library (X Window System)
-#endif
-#include "Fast3D.h" // Fast3D library (Chaos Code Project 3D engine)
-
-// Defines
-// - Argument bitmap defines
-#define ARG_GUI_MODE 1
-#define ARG_RESTORE_SESSION 2
-
-// - Standard amount of nerve endings
-#ifndef NERVE_ENDINGS
-	#define NERVE_ENDINGS 1000
-#endif
-
-// - Standard touch signal buffer size
-#ifndef TOUCH_SIGNALS
-	#define TOUCH_SIGNALS 100
-#endif
-
-// - Standard nerve ending count per signal
-#ifndef NERVES
-	#define NERVES 3
-#endif
+#include "main.h"
 
 // Global variables
-// General system variables
-short args;
-int AIWorkerCount;
-pthread_t env_thread_id;
-pthread_t control_thread_id;
-pthread_t *ai_thread_ids;
-bool sim_shutdown = false;
-int return_code;
-void** ENV_RET = NULL;  // Pointer to the address of ENV_ret
-void** CTRL_RET = NULL; // Pointer to the address of CTRL_ret
-void*** AI_RET = NULL;  // Pointer to the address of the AI_ret array
-int ENV_ret;
-int CTRL_ret;
-int *AI_ret = NULL;
-// - X11
-#ifdef _USE_X11
-Display *display = NULL;
-int screen;
-Window root;
-#endif
-// 3D environment variables
-// - X11
-uint32_t* framebuffer;
-int fb_height;
-int fb_width;
-#ifdef _USE_X11
-GC gc;
-XImage *image;
-Window render_output_window;
-XSetWindowAttributes row_xwa;
-#endif
-// GUI control variables
-// - X11 (GUI support only)
-#if defined(_GUI_SUPPORT) && defined(_USE_X11)
-Window control_gui_window;
-XSetWindowAttributes cguiw_xwa;
-#endif
-// Touch variables
-// ### The touch input is made of two values dictating
-// ### where the touch comes from
-// ### - distance to the three closest nerve endings
-// ### - the three closest nerves
-// ### One input per vertex overlapping with the AI's model
-Vertex NerveEndings[NERVE_ENDINGS]; // All nerve endings
-int Touch_NervesPerSignal = 0;      // Number of nerves per signal
-double ***Touch = NULL;             // Pointer to the right touch signal buffer
-int ***TouchNerves = NULL;          // Pointer to the right touch signal buffer (Nerve index)
-int *Touch_Index = NULL;            // Pointer to the right touch signal buffer index
-int *Touch_FirstFreeIndex = NULL;   // Pointer to the right first free index of the touch signal buffer
-// - Basic Touch Variables
-double **BTouch = NULL;             // Touch signal buffer
-int **BTouchNerves = NULL;          // Touch signal buffer (Nerve index)
-int BTouch_Index = 0;               // Shows the current index of the signal buffer
-int BTouch_FirstFreeIndex = 0;      // Shows the first free position in the signal buffer
-// - Extended Touch Variables
-double **EXTouch = NULL;            // Extended Touch signal buffer (using malloc)
-int **EXTouchNerves = NULL;         // Extended Touch signal buffer (Nerve index, using malloc)
-int EXTouch_Index = 0;              // Shows the current index of the signal buffer
-int EXTouch_FirstFreeIndex = 0;     // Shows the first free position in the signal buffer
-// Noise variables
-// - Noise Variables
-double Noise[2];                    // Two noise signals (raw audio, two ears)
-// Vision variables
-// - Vision Variables
-uint32_t Vision[1080][1920];        // Vision (1080x1920 pixel video feed)
-// System variables
-// - System messages variables
-char* msg[10][256];                 // System messages (up to 255 characters (plus NULL), 10 messages)
+// - General system variables
+short args = 0;                         // Argument bitmap
+Save save;                              // Save file data
+int commands[6];                        // Command queue
+void** commandsArgs[6];                 // Argument lists for commands
+pthread_t env_thread_id;                // pthread_t for the environment thread
+int ENV_ret = 0;                        // Return code of the environment thread
+pthread_t ctrl_thread_id;               // pthread_t for the control thread
+int CTRL_ret = 0;                       // Return code of the control thread
+bool noNextCommand = false;             // Skip the printing of "\n$ "
+bool exitFlag = false;                  // Shutdown signal to env_thread and control_thread
 
-// AI save file reading function
-void read_ai_save() {
-	return;
-}
+// Window Manager
+WM windows;
 
-// AI thread
-void* ai_thread(void* arg) {
-	while(sim_shutdown == true) {
-		// Read input (touch, noise (speech), vision, system messages)
-		// Process input
-		// - Touch
-		while(*Touch_Index != *Touch_FirstFreeIndex) {
-			for(int i = 0; i < Touch_NervesPerSignal; i++) {
-			}
-		}
-	}
-	AI_ret = 0;
-	return &AI_ret; // Shutdown via exit code signal
-}
+// Entity Manager
+EM entityManager;
 
 // 3D environment_thread
 void* env_thread(void* arg) {
-	while(return_code == 0) {
-		Renderer* renderer = Fast3D__init(fb_width, fb_height, 90.0);
+	init_cube();
+	Renderer* renderer = Fast3D__init(CMI__ENV_WINDOW_WIDTH, CMI__ENV_WINDOW_HEIGHT, 90.0);
+	Fast3D__addMesh(renderer, &cube);
+	WM__createImage(&windows, 0, renderer->fb);
+	while(!exitFlag) {
 		Fast3D__render(renderer);
-		image = XCreateImage(
-			display,
-			DefaultVisual(display, screen),
-			DefaultDepth(display, screen),
-			ZPixmap,
-			0,
-			(char*)framebuffer,
-			fb_width,
-			fb_height,
-			32,
-			0
-		);
 
-		XPutImage(
-			display,
-			render_output_window,
-			gc,
-			image,
-			0, 0,
-			0, 0,
-			fb_width, fb_height
-		);
+		WM__updateImage(&windows, 0);
 
-		XFlush(display);
+		WM__updateWindow(&windows);
 	}
+	Fast3D__destroy(renderer);
 	ENV_ret = 0;
-	return &ENV_ret; // Shutdown via exit code signal
+	return NULL; // Shutdown via exit code signal
 }
 
-// Control thread
-void *control_thread(void* arg) {
-	while(return_code == 0) {
-		#if defined(_USE_X11) && defined(_GUI_SUPPORT)
-		XEvent ev;
-
-		while(XNextEvent(display, &ev) == 0) {
-			switch(ev.type) {
-				case ButtonPress: {
-					return 0;
-				} break;
+// Control GUI thread
+#ifdef _GUI_SUPPORT
+void* control_thread(void* arg) {
+	#ifdef _W_X11
+	XEvent ev;
+	while(!exitFlag) {
+		if(XPending(windows.display) > 0) {
+			if(XNextEvent(windows.display, &ev) != 0) {
+				exitFlag = true;
+				fprintf(stderr, "[GUI Control]: Error from XNextEvent.\n");
+				CTRL_ret = 1;
+				return NULL;
 			}
+		}
+		switch(ev.type) {
+			case ButtonPress: {
+				commands[1] = 11;
+				CTRL_ret = 0;
+				return NULL;
+			} break;
 		}
 	}
 	#endif
 	CTRL_ret = 0;
-	return &CTRL_RET;
+	return NULL;
+}
+#endif
+
+// Interpret command
+int CTRL_FUNC__interpretCommand(char buffer[]) {
+	Token tokens[8];
+	int i = 0;
+	int bi = 0;
+	int t = 0;
+	char buf[257];
+	bool str = false;
+	buf[256] = '\0';
+	while(t < 8) {
+		if(str) {
+			if(bi != 0 && (buffer[i] == '\n' || buffer[i] == '\0')) {
+				buf[bi] = '\0';
+				tokens[t].text = malloc((i + 1) * sizeof(char));
+				strcpy(tokens[t].text, buf);
+				t++;
+				break;
+			}
+			else if(buffer[i] == '\"') {
+				str = false;
+			}
+			else {
+				buf[bi] = buffer[i];
+				bi++;
+			}
+		}
+		else {
+			if(bi != 0 && (buffer[i] == ' ' || buffer[i] == '\n' || buffer[i] == '\0')) {
+				buf[bi] = '\0';
+				tokens[t].text = malloc((i + 1) * sizeof(char));
+				strcpy(tokens[t].text, buf);
+				if(!(buffer[i] == ' ')) {
+					break;
+				}
+				t++;
+				bi = 0;
+			}
+			else if(buffer[i] == '\"') {
+				str = true;
+			}
+			else {
+				buf[bi] = buffer[i];
+				bi++;
+			}
+		}
+		i++;
+	}
+
+	if(strcmp("create", tokens[0].text) == 0) {
+		if(strcmp("ai", tokens[1].text) == 0) {
+			commandsArgs[0] = malloc(7 * sizeof(void**));
+			commandsArgs[0][0] = malloc((strlen(tokens[2].text) + 1) * sizeof(char));
+			strcpy((char*)commandsArgs[0][0], tokens[2].text);
+
+			commandsArgs[0][1] = malloc(sizeof(unsigned int));
+			if(strcmp("cplugin", tokens[3].text) == 0) {
+				(*(unsigned int*)commandsArgs[0][1]) = EM_ENTITY__TYPE_CPLUGIN;
+			}
+			else if(strcmp("engine", tokens[3].text) == 0) {
+				(*(unsigned int*)commandsArgs[0][1]) = EM_ENTITY__TYPE_ENTITY_ENGINE;
+			}
+			else {
+				fprintf(stderr, "[Controller] ERROR: Invalid command.\n");
+				return 0;
+			}
+
+			commandsArgs[0][2] = malloc((strlen(tokens[4].text) + 1) * sizeof(char));
+			strcpy((char*)commandsArgs[0][2], tokens[4].text);
+
+			commandsArgs[0][3] = malloc(sizeof(unsigned long long));
+			(*(unsigned long long*)commandsArgs[0][3]) = atoll(tokens[5].text);
+
+			commandsArgs[0][4] = malloc(sizeof(unsigned long long));
+			(*(unsigned long long*)commandsArgs[0][4]) = atoll(tokens[6].text);
+
+			commandsArgs[0][5] = malloc(sizeof(unsigned long long));
+			(*(unsigned long long*)commandsArgs[0][5]) = atoll(tokens[7].text);
+
+			int stringlen = strlen(tokens[4].text) + 6;
+			char* string = malloc(stringlen * sizeof(char));
+			strcpy(string, tokens[4].text);
+			string[stringlen - 6] = '.';
+			string[stringlen - 5] = 'i';
+			string[stringlen - 4] = 'n';
+			string[stringlen - 3] = 'f';
+			string[stringlen - 2] = 'o';
+			string[stringlen - 1] = '\0';
+			FILE* fptr = fopen(string, "r");
+			if(fptr == NULL) {
+				fprintf(stderr, "[Controller] ERROR: The .info file for \"%s\" couldn't be opened.\n", tokens[4].text);
+				return -1;
+			}
+			commandsArgs[0][6] = NULL;
+			int size = 0;
+			int tsize = 0;
+			char infoBuffer[257];
+			infoBuffer[256] = '\0';
+			char c;
+			bool nl;
+			while(true) {
+				for(int ci = 0; ci < 5; ci++) {
+					infoBuffer[ci] = fgetc(fptr);
+					infoBuffer[ci + 1] = '\0';
+					if(infoBuffer[ci] == '/') {
+						infoBuffer[ci] = '\0';
+						break;
+					}
+					else if(infoBuffer[ci] == '\n' || infoBuffer[ci] == EOF) {
+						fprintf(stderr, "[Controller] ERROR: Uncomplete line in \"%s\".\n", string);
+						return -1;
+					}
+				}
+				if(strcmp(infoBuffer, "*") == 0) {
+					tsize = sizeof(void*);
+					size += tsize;
+					if(commandsArgs[0][6] == NULL) {
+						commandsArgs[0][6] = malloc(size);
+					}
+					else {
+						realloc(commandsArgs[0][6], size);
+					}
+				}
+				else if(strcmp(infoBuffer, "int") == 0) {
+					tsize = sizeof(int);
+					size += tsize;
+					if(commandsArgs[0][6] == NULL) {
+						commandsArgs[0][6] = malloc(size);
+					}
+					else {
+						realloc(commandsArgs[0][6], size);
+					}
+				}
+				else {
+					fprintf(stderr, "[Controller] ERROR: Invalid or unsupported type in \"%s\".\n", string);
+					return -1;
+				}
+				while(true) {
+					c = fgetc(fptr);
+					if(c == ':') {
+						break;
+					}
+					if(c == '\n' || c == EOF) {
+						fprintf(stderr, "[Controller] ERROR: Uncomplete line in \"%s\".\n", string);
+						return -1;
+					}
+				}
+				for(int ci = 0; ci < 7; ci++) {
+					infoBuffer[ci] = fgetc(fptr);
+					infoBuffer[ci + 1] = '\0';
+					if(infoBuffer[ci] == '\n' || infoBuffer[ci] == '#') {
+						if(infoBuffer[ci] == '\n') {
+							nl = true;
+						}
+						infoBuffer[ci] = '\0';
+						break;
+					}
+					else if(infoBuffer[ci] == EOF) {
+						fprintf(stderr, "[Controller] ERROR: Uncomplete line in \"%s\".\n", string);
+						return -1;
+					}
+				}
+				if(strcmp(infoBuffer, "NULL") == 0) {
+					*((void**)commandsArgs[0][6] + size - tsize) = NULL;
+				}
+				else if(strcmp(infoBuffer, "stdin") == 0) {
+					if(!nl) {
+						for(int ci = 0; ci < 256; ci++) {
+							infoBuffer[ci] = fgetc(fptr);
+							infoBuffer[ci + 1] = '\0';
+							if(infoBuffer[ci] == '\n') {
+								infoBuffer[ci] = '\0';
+								break;
+							}
+							else if(infoBuffer[ci] == EOF) {
+								c = EOF;
+								break;
+							}
+						}
+						printf("[Controller] Input data of %ld symbols: %s\n", size / sizeof(char), infoBuffer);
+					}
+					*((void**)commandsArgs[0][6] + size - tsize) = fgets(infoBuffer, size / sizeof(char), stdin);
+				}
+				else {
+					fprintf(stderr, "[Controller] ERROR: Invalid or unsupported value in \"%s\".\n", string);
+					return -1;
+				}
+				nl = false;
+				if(c == EOF) {
+					goto REACHED_EOF;
+				}
+				else if((c = fgetc(fptr)) == EOF) {
+					goto REACHED_EOF;
+				}
+			}
+			REACHED_EOF:
+
+			for(int i2 = 0; i2 < 8 && i2 < t; i2++) {
+				free(tokens[i2].text);
+			}
+			return CMI__CTRL_FUNC__CREATE_AI;
+		}
+		else if(strcmp("3d", tokens[1].text) == 0) {
+			for(int i2 = 0; i2 < 8 && i2 < t; i2++) {
+				free(tokens[i2].text);
+			}
+			return CMI__CTRL_FUNC__CREATE_3D;
+		}
+	}
+	else if(strcmp("start", tokens[0].text) == 0) {
+		for(int i2 = 0; i2 < 8 && i2 < t; i2++) {
+			free(tokens[i2].text);
+		}
+		return CMI__CTRL_FUNC__START_SIMULATION;
+	}
+	else if(strcmp("kill", tokens[0].text) == 0) {
+		for(int i2 = 0; i2 < 8 && i2 < t; i2++) {
+			free(tokens[i2].text);
+		}
+		return CMI__CTRL_FUNC__KILL_SIMULATION;
+	}
+	else if(strcmp("quit", tokens[0].text) == 0) {
+		for(int i2 = 0; i2 < 8 && i2 < t; i2++) {
+			free(tokens[i2].text);
+		}
+		return CMI__CTRL_FUNC__QUIT;
+	}
+	return 0;
+}
+
+// Control function Command interpreter (CTRL_FUNC__interpretCommand V2)
+int CTRL_FUNC__interpretCommand(char buffer[]) {
+	return -1; // No/Invalid command
 }
 
 // Control function
 int control_function() {
-	// Commands:
-	// - Create AI
-	// - Import AI
-	// - Export AI
-	// - Remove AI
-	// - Create 3D Model
-	// - Import 3D Model
-	// - Export 3D Model
-	// - Remove 3D Model
-	// - Start Simulation
-	// - Kill Simulation
-
 	// Variables
-	int command = 0;
-	switch(command){
-		// No command
-		case 0: break;
+	char buffer[257];
+	buffer[256] = '\0';
+	fd_set cmd, cmd_copy;
+	FD_ZERO(&cmd);
+	FD_SET(STDIN_FILENO, &cmd);
+	struct timeval timeout;
+	timeout.tv_sec = 0;
+	timeout.tv_usec = 10000;
+	// Command interpretion
+	printf("\n$ ");
+	fflush(stdout);
+	while(!exitFlag) {
+		// Reset buffer
+		for(int i = 0; i < 256; i++) {
+			buffer[i] = '\0';
+		}
 
-		// Create AI
-		case 1: {} break;
+		// Check for stdin input
+		cmd_copy = cmd;
+		if(select(STDIN_FILENO + 1, &cmd_copy, NULL, NULL, &timeout) < 0) {
+			fprintf(stderr, "[Controller] Error while waiting for input from stdin.\n");
+			return 1;
+		}
 
-		// Import AI
-		case 2: {} break;
+		// Read input
+		if(FD_ISSET(STDIN_FILENO, &cmd_copy)) {
+			fgets(buffer, sizeof(buffer), stdin);
 
-		// Export AI
-		case 3: {} break;
-
-		// Remove AI
-		case 4: {} break;
-
-		// Create 3D Model
-		case 5: {} break;
-
-		// Import 3D Model
-		case 6: {} break;
-
-		// Export 3D Model
-		case 7: {} break;
-
-		// Remove 3D Model
-		case 8: {} break;
-
-		// Start Simulation
-		case 9: {
-			ai_thread_ids = malloc(AIWorkerCount * sizeof(pthread_t));
-			for(int i = 0; i < AIWorkerCount; i++) {
-				pthread_create(&ai_thread_ids[i], NULL, (void*)ai_thread, NULL);
+			// Interpret command
+			commands[0] = CTRL_FUNC__interpretCommand(buffer);
+			if(commands[0] == -1) {
+				return -1;
 			}
-		} break;
+		}
 
-		// Kill Simulation
-		case 10: {
-			AI_ret = malloc(AIWorkerCount * sizeof(int));
-			sim_shutdown = true;
-			for(int i = 0; i < AIWorkerCount; i++) {
-				pthread_join(ai_thread_ids[i], AI_RET[i]);
+		// Check for and run commands (both stdin and control_thread)
+		for(int i = 0; i < 6; i++) {
+			noNextCommand = false;
+			switch(commands[i]){
+				// No command
+				case CMI__CTRL_FUNC__NO_COMMAND: {
+					noNextCommand = true;
+				} break;
+
+				// Create AI
+				case CMI__CTRL_FUNC__CREATE_AI: {
+					EM__createEntity(
+						&entityManager, entityManager.entityCount,
+						(char*)commandsArgs[i][0], *((unsigned int*)commandsArgs[i][1]), (char*)commandsArgs[i][2],
+						*((unsigned long long*)commandsArgs[i][3]), *((unsigned long long*)commandsArgs[i][4]), *((unsigned long long*)commandsArgs[i][5])
+					);
+					EM__setDataSection(&entityManager, entityManager.entityCount - 1, commandsArgs[i][6]);
+					for(int i2 = 0; i2 < 8; i2++) {
+						free(commandsArgs[i][i2]);
+					}
+				} break;
+
+				// Import AI
+				case CMI__CTRL_FUNC__IMPORT_AI: {} break;
+
+				// Export AI
+				case CMI__CTRL_FUNC__EXPORT_AI: {} break;
+
+				// Remove AI
+				case CMI__CTRL_FUNC__REMOVE_AI: {} break;
+
+				// Create 3D Model
+				case CMI__CTRL_FUNC__CREATE_3D: {} break;
+
+				// Import 3D Model
+				case CMI__CTRL_FUNC__IMPORT_3D: {} break;
+
+				// Export 3D Model
+				case CMI__CTRL_FUNC__EXPORT_3D: {} break;
+
+				// Remove 3D Model
+				case CMI__CTRL_FUNC__REMOVE_3D: {} break;
+
+				// Start Simulation
+				case CMI__CTRL_FUNC__START_SIMULATION: {
+					printf("[Controller] Starting simulation...");
+					fflush(stdout);
+					EM__startSimulation(&entityManager);
+					printf(" Success!\n");
+				} break;
+
+				// Kill Simulation
+				case CMI__CTRL_FUNC__KILL_SIMULATION: {
+					printf("[Controller] Ending simulation...");
+					fflush(stdout);
+					EM__quitSimulation(&entityManager);
+					printf(" Success!\n");
+				} break;
+
+				// Quit
+				case CMI__CTRL_FUNC__QUIT: {
+					noNextCommand = true;
+					printf("\n");
+					return 0;
+				} break;
+				default: { printf("Invalid command.\n"); } break;
 			}
-		} break;
-
-		// Quit
-		case 11: {
-			return 0;
-		} break;
-		default: {
-			printf("Invalid command.\n");
-		} break;
+			if(!noNextCommand) {
+				printf("\n$ ");
+				fflush(stdout);
+			}
+			commands[i] = 0;
+		}
 	}
-	return -1; // Unexpected error
+	printf("\n");
+	return 1; // Unexpected error, exitFlag set by other thread
 }
 
 // Control thread
 int main(int argc, char* argv[]) {
 	//
-	// Security check
-	//
-	if(TOUCH_SIGNALS < 1 || NERVES < 3) {
-		fprintf(stderr, "Compilation error: Invalid defines. Error Code: 0x0002\n");
-		return 2;
-	}
-
-	//
 	// Setup
 	//
-	printf("[Setup]: Interpreting arguments...\n");
+	printf("[Setup]: Interpreting argumentss...\n");
 	// - Interpreting arguments
 	for(int i = 1; i < argc; i++) {
-		if(strcmp("-gui", argv[i]) == 0) {
-			args = args | ARG_GUI_MODE;
+		if(strcmp("--restore", argv[i]) == 0) {
+			args = args | CMI__ARG_RESTORE_SESSION;
 		}
-		else if(strcmp("--restore", argv[i]) == 0) {
-			args = args | ARG_RESTORE_SESSION;
-			break;
+		else if(strcmp("-gui", argv[i]) == 0) {
+			args = args | CMI__ARG_GUI_MODE;
 		}
 	}
+	if(args & CMI__ARG_RESTORE_SESSION) {
+		loadSave(&save); // INDEV
+	}
+
+	printf("[Setup]: Preparing entity manager...\n");
+	// - Prepare entity manager
+	EM__init(&entityManager, (args & CMI__ARG_GUI_MODE));
 
 	printf("[Setup]: Preparing window(s)...\n");
 	// - Prepare windows (control window GUI mode only)
-	//   - Setup X11
-	#ifdef _USE_X11
-	if((display = XOpenDisplay(NULL)) == NULL) {
-		fprintf(stderr, "X11: Can't open display. Error Code: 0x0001\n");
-		return 1;
+	//   - Setup Window Manager
+	if(WM__useMultithreading) {
+		return -1;
 	}
 
-	screen = XDefaultScreen(display);
-	root = RootWindow(display, screen);
-	row_xwa.background_pixel = BlackPixel(display, screen); // Black background
-	row_xwa.border_pixel = WhitePixel(display, screen);     // White border
-	row_xwa.event_mask = NoEventMask;                       // No events
+	WM__openDisplay(&windows);
 
-	render_output_window = XCreateWindow(
-		display,
-		root,
-		0, 0,
-		1920, 1080,
-		5,
-		DefaultDepth(display, screen),
-		InputOutput,
-		DefaultVisual(display, screen),
-		CWBackPixel | CWBorderPixel | CWEventMask,
-		&row_xwa
-	);
-	XMapWindow(display, render_output_window);
-	XFlush(display);
-
-	gc = XCreateGC(display, render_output_window, 0, NULL);
-	XSetFunction(display, gc, GXcopy);
+	#ifdef _GUI_SUPPORT
+	windows.windows = calloc(2, sizeof(WM__Window));
+	windows.windows[0].windowBorderWidth = 5;
+	if(args & CMI__ARG_GUI_MODE) {
+		windows.windows[1].windowBorderWidth = 5;
+	}
+	#else
+	windows.windows = calloc(1, sizeof(WM__Window));
+	windows.windows[0].windowBorderWidth = 5;
+	if(args & CMI__ARG_GUI_MODE) {
+		printf("[Setup]: GUI mode is not supported in this build.\n");
+		return 1;
+	}
 	#endif
 
-	#if defined(_GUI_SUPPORT) && defined(_USE_X11)
-	cguiw_xwa.background_pixel = WhitePixel(display, screen);                                   // White background
-	cguiw_xwa.border_pixel = BlackPixel(display, screen);                                       // Black border
-	cguiw_xwa.event_mask = KeyPressMask | KeyReleaseMask | ButtonPressMask | PointerMotionMask; // Mouse and Keyboard events
-
-	control_gui_window = XCreateWindow(
-		display,
-		root,
-		0, 0,
-		1920, 1080,
-		5,
-		DefaultDepth(display, screen),
-		InputOutput,
-		DefaultVisual(display, screen),
-		CWBackPixel | CWBorderPixel | CWEventMask,
-		&cguiw_xwa
+	windows.windows[0].windowX = CMI__ENV_WINDOW_POS_X;
+	windows.windows[0].windowY = CMI__ENV_WINDOW_POS_Y;
+	windows.windows[0].windowWidth = CMI__ENV_WINDOW_WIDTH;
+	if(args & CMI__ARG_GUI_MODE) {
+		windows.windows[0].windowHeight = CMI__ENV_WINDOW_HEIGHT_GUI;
+	}
+	else {
+		windows.windows[0].windowHeight = CMI__ENV_WINDOW_HEIGHT;
+	}
+	
+	WM__createWindow(
+		&windows, 0,
+		BlackPixel(windows.display, windows.screen),
+		WhitePixel(windows.display, windows.screen),
+		NoEventMask, DefaultDepth(windows.display, windows.screen),
+		DefaultVisual(windows.display, windows.screen),
+		InputOutput
 	);
-	XMapWindow(display, control_gui_window);
-	XFlush(display);
+
+	WM__createGraphicsContext(&windows, 0);
+
+	#ifdef _GUI_SUPPORT
+	if(args & CMI__ARG_GUI_MODE) {
+		windows.windows[1].windowX = CMI__CTRL_WINDOW_POS_X;
+		windows.windows[1].windowY = CMI__CTRL_WINDOW_POS_Y;
+		windows.windows[1].windowWidth = CMI__CTRL_WINDOW_WIDTH;
+		windows.windows[1].windowHeight = CMI__CTRL_WINDOW_HEIGHT;
+		WM__createWindow(
+			&windows, 1,
+			WhitePixel(windows.display, windows.screen),
+			BlackPixel(windows.display, windows.screen),
+			KeyPressMask | KeyReleaseMask | ButtonPressMask | PointerMotionMask,
+			DefaultDepth(windows.display, windows.screen),
+			DefaultVisual(windows.display, windows.screen),
+			InputOutput
+		);
+	}
 	#endif
 
-	printf("[Setup]: Starting 3D environment...\n");
+	printf("[Setup]: Starting 3D environment... ");
 	pthread_create(&env_thread_id, NULL, (void*)env_thread, NULL);
-
-	printf("[Setup]: Starting control thread...\n");
-	pthread_create(&control_thread_id, NULL, (void*)control_thread, NULL);
+	if(args & CMI__ARG_GUI_MODE) {
+		printf("Started!\n[Setup]: Starting control thread... ");
+		pthread_create(&ctrl_thread_id, NULL, (void*)control_thread, NULL);
+		printf("Started!\n");
+	}
+	else {
+		printf("Started!\n");
+	}
+	
+	printf("Setup complete.\n");
 
 	//
 	// Main loop
 	//
-	printf("Setup complete.\n");
-	return_code = control_function();
-	pthread_join(control_thread_id, CTRL_RET);
-	pthread_join(env_thread_id, ENV_RET);
+	int exitCode = control_function();
+	exitFlag = true;
+	pthread_join(env_thread_id, NULL);
+	if(args & CMI__ARG_GUI_MODE) {
+		pthread_join(ctrl_thread_id, NULL);
+	}
 
 	//
 	// Cleanup
 	//
-	#ifdef _USE_X11
-	XUnmapWindow(display, render_output_window);
-	XDestroyWindow(display, render_output_window);
-	#endif
-
-	#if defined(_GUI_SUPPORT) && defined(_USE_X11)
-	XUnmapWindow(display, control_gui_window);
-	XDestroyWindow(display, control_gui_window);
-	#endif
-
-	#ifdef _USE_X11
-	XCloseDisplay(display);
-	#endif
-
-	if(ENV_ret != 0) {
-		printf("[Environment]: Exit code: %d\n", ENV_ret);
+	WM__destroyWindow(&windows, 0);
+	#ifdef _GUI_SUPPORT
+	if(args & CMI__ARG_GUI_MODE) {
+		WM__destroyWindow(&windows, 1);
 	}
-	if(CTRL_ret != 0) {
-		printf("[Control Thread]: Exit code: %d\n", CTRL_ret);
+	#endif
+	WM__closeDisplay(&windows);
+
+	printf("[Environment]: Exit code: %d\n", ENV_ret);
+	if(args & CMI__ARG_GUI_MODE) {
+		printf("[GUI Control]: Exit code: %d\n", CTRL_ret);
 	}
-	for(int i = 0; i < AIWorkerCount; i++) {
-		if(AI_ret != 0) {
-			printf("[AI:%d]: Exit code: %d\n", i, AI_ret[i]);
-		}
-	}
-	printf("[Controller]: Exit code: %d\n", return_code);
-	return return_code;
+	printf("[Controller]: Exit code: %d\n", exitCode);
+	return exitCode;
 }
