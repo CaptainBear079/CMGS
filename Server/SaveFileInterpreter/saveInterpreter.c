@@ -1,11 +1,12 @@
 #include "saveInterpreter.h"
 
-int readSave(char* save, int maxTokens) {
+// INDEV
+Token* readSave(char* save, int maxTokens) {
 	// Variables
 	char* saveBuffer;
 	saveBuffer = malloc(513);
 	saveBuffer[511] = '\0';
-	int sb;
+	int sb = 0;
 	int sbSize = 512;
 	Token* tokens;
 
@@ -13,7 +14,7 @@ int readSave(char* save, int maxTokens) {
 	FILE* saveFile = fopen(save, "r");
 	if(saveFile == NULL) {
 		fprintf(stderr, "[SaveFileInterpreter]: Cannot open save file: %s\n", save);
-		return -1;
+		return NULL;
 	}
 
 	while(true) {
@@ -23,11 +24,11 @@ int readSave(char* save, int maxTokens) {
 		}
 		if(sb == sbSize) {
 			sbSize *= 2;
-			realloc(saveBuffer, sbSize + 1);
+			saveBuffer = realloc(saveBuffer, sbSize + 1);
 		}
 	}
 
-	tokens = tokenize(saveBuffer, maxTokens);
+	tokens = tokenize(saveBuffer, maxTokens, NULL);
 
 	// Close save file
 	fclose(saveFile);
@@ -42,4 +43,5 @@ int parseSave(Save* save) {
 
 // INDEV
 int loadSave(Save* save) {
+	return 0;
 }
