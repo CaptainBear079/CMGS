@@ -6,6 +6,7 @@
 
 // Standard libraries
 #include <stdio.h>
+#include <stdint.h>
 #include <stdbool.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -65,13 +66,14 @@ typedef struct _Object_ {
 
 // Dimension definition
 typedef struct _Dimension_ {
-	Object* objects;
-	unsigned long long allocatedObjects;
+	unsigned int type; // Type of the value (if globally the same)
+	void* value;       // Value (NULL if unique for every object)
 } Dimension;
 
 // World definition
 typedef struct _World_ {
-	Dimension* dimensions;
+	Dimension* dimensions; // Dimensions
+	Object* objects;       // Objects
 } World;
 
 // Server data definition
