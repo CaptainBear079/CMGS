@@ -20,54 +20,66 @@
 #include "Server/SaveFileInterpreter/saveInterpreter.h"
 #include "Server/EntityManager/EntityManager.h"
 
+// Global types
+// - ID types
+typedef unsigned long long GlobalObjectID;
+typedef unsigned long long GlobalAssetID;
+
+// - Type types
+typedef unsigned short ObjectType;
+typedef unsigned short DimensionType;
+typedef unsigned short EventType;
+
+// - BitMaps
+typedef int16_t DimensionBitMap;
+
 // Global Structures
 // CMI__VP_EVENT__ADD_MODEL Payload structure
 typedef struct _CMI_VP__EVENT_PAYLOAD__ADD_MODEL_ {
 	bool type;             // Model type (Asset or Unique)
 	union _CMI_VP_EP_AM__Model_ {
-		unsigned long long id; // Asset id
+		GlobalAssetID id; // Asset id
 		Mesh* mesh;            // Mesh
 	} CMI_VP_EP_AM__Model;
 } CMI_VP__EVENT_PAYLOAD__ADD_MODEL;
 
 // Viewport event structure
 typedef struct _CMI_VP__EVENT_ {
-	unsigned short type; // Event type
+	EventType type; // Event type
 	union _CMI_VP__EVENT__PAYLOAD_ {
 		CMI_VP__EVENT_PAYLOAD__ADD_MODEL* addModelPAYLOAD; // Event payload for the CMI__VP_EVENT__ADD_MODEL
 	} CMI_VP__EVENT__PAYLOAD;
 } CMI_VP__EVENT;
 
 // Client syncronization event newModel payload
-typedef struct _CMI_SUE_PL__newModel_ {
-	unsigned long long id; // Global id
-	Mesh* model;           // 3D Mesh
-} CMI_SUE_PL__newModel;
-
-// Client syncronization event removeModel
-typedef struct _CMI_SUE_PL__removeModel_ {
-	unsigned long long id; // Global id
-} CMI_SUE_PL__removeModel;
+typedef struct _CMI_SUE_PL__newObject_ {
+	GlobalObjectID id;            // Global id
+	ObjectType type;              // Object type
+	void* data;                   // Object data (depends on the type)
+	DimensionBitMap dimensionMap; // Map of dimensions this object exists in
+	void* dimensions;             // All dimension values in a row (use .dimensionMap)
+} CMI_SUE_PL__newObject;
 
 // Client syncronization events
 typedef struct _CMI_SEVER_UPDATE_EVENT_ {
-	unsigned short type;                             // Event type
+	EventType type; // Event type
 	union _CMI_SERVER_UPDATE_EVENT__PAYLOAD_ {
-		CMI_SUE_PL__newModel* newModelPayload;       // Event payload for the CMI_SUE__newModel event
-		CMI_SUE_PL__removeModel* removeModelPayload; // Event payload for the CMI_SUE__removeModel event
+		CMI_SUE_PL__newObject* newObjectPayload; // Event payload for the CMI_SUE__newObject event
 	} CMI_SERVER_UPDATE_EVENT__PAYLOAD;
 } CMI_SERVER_UPDATE_EVENT;
 
 // Object definition
 typedef struct _Object_ {
-	unsigned short type;   // Object type
-	void* data;            // Object data (depends on the type)
+	ObjectType type;              // Object type
+	void* data;                   // Object data (depends on the type)
+	DimensionBitMap dimensionMap; // Map of dimensions this object exists in
+	void* dimensions;             // All dimension values in a row (use .dimensionMap)
 } Object;
 
 // Dimension definition
 typedef struct _Dimension_ {
-	unsigned int type; // Type of the value (if globally the same)
-	void* value;       // Value (NULL if unique for every object)
+	DimensionType type; // Type of the value (if globally the same)
+	void* value;        // Value (NULL if unique for every object)
 } Dimension;
 
 // World definition
@@ -92,8 +104,6 @@ typedef struct _Server_ {
 
 	// Flags
 	bool noNextCommand;         // Skip the printing of "\n$ "
-
-	// Indexes
 } Server;
 
 // Client data definition
@@ -119,9 +129,6 @@ typedef struct _Client_ {
 
 	// Flags
 	bool exitFlag;                          // Shutdown signal to viewportThread and controlThread
-
-	// Indexes
-	unsigned long long d;                   // Dimension index for the renderer
 } Client;
 
 // Defines
@@ -150,7 +157,6 @@ typedef struct _Client_ {
 #define CMI_controlRet CMI_client->controlRet
 #define CMI_exitFlag CMI_client->exitFlag
 #define CMI_VP_eventQueue CMI_client->eventQueueVP
-#define CMI_VP_d CMI_client->d
 #define CMI_VP_E__addModelPAYLOAD(i) CMI_VP_eventQueue[i].CMI_VP__EVENT__PAYLOAD.addModelPAYLOAD
 #endif
 
@@ -201,9 +207,27 @@ typedef struct _Client_ {
 
 // Server Update Event types
 #define CMI_SUE__EMPTY 0
-#define CMI_SUE__NEW_MODEL 1
+#define CMI_SUE__NEW_OBJECT 1
 
 // - Viewport event code
 #define CMI__VP_EVENT__NO_EVENT 0
 #define CMI__VP_EVENT__ADD_MODEL 1
 #define CMI__VP_EVENT__REMOVE_MODEL 2
+
+// - Dimensions
+#define CMI__DIMENSION_0 1
+#define CMI__DIMENSION_1 2
+#define CMI__DIMENSION_2 4
+#define CMI__DIMENSION_3 8
+#define CMI__DIMENSION_4 16
+#define CMI__DIMENSION_5 32
+#define CMI__DIMENSION_6 64
+#define CMI__DIMENSION_7 128
+#define CMI__DIMENSION_8 256
+#define CMI__DIMENSION_9 512
+#define CMI__DIMENSION_10 1024
+#define CMI__DIMENSION_12 2048
+#define CMI__DIMENSION_13 4096
+#define CMI__DIMENSION_14 8192
+#define CMI__DIMENSION_15 16384
+#define CMI__DIMENSION_16 32768

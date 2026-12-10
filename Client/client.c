@@ -66,13 +66,16 @@ int controlFunction() {
 	timeout.tv_sec = 0;
 	timeout.tv_usec = 10000;
 
-	if(CMI_args & CMI__ARG_GUI_MODE) {
-		// First command promt
+	// Print command promt (No GUI mode)
+	if(!(CMI_args & CMI__ARG_GUI_MODE)) {
 		printf("\n $");
 		fflush(stdout);
 	}
+
+	// Command interpretion loop
 	while(!CMI_exitFlag) {
-		if(CMI_args & CMI__ARG_GUI_MODE) {
+		// Read input from terminal (stdin)
+		if(!(CMI_args & CMI__ARG_GUI_MODE)) {
 			// Reset buffer
 			for(int i = 0; i < 256; i++) {
 				buffer[i] = '\0';
@@ -94,18 +97,30 @@ int controlFunction() {
 			}
 		}
 
+		// Resolve command buffer
 		for(int i = 0; i < 6; i++) {
 			if(CMI_commands[i] != 0) {
+				// Check which command the buffer contains
 				switch(CMI_commands[i]) {
 					// Server update
 					case CMI__CTRL_FUNC__NET_UPDATE: {
+						// Check which update the client recived
 						switch(CMI_eventQueueSUE[i].type) {
-							case CMI_SUE__NEW_MODEL: {
-								CMI_dimensions[CMI_VP_d].objects[CMI_eventPayload(i).newModelPayload->id].type = CMI_OBJ__3D_MODEL;
+							// New model
+							case CMI_SUE__NEW_OBJECT: {
+								// Save the object type
+								CMI_world.objects[CMI_eventPayload(i).newObjectPayload->id].type = CMI_eventPayload(i).newObjectPayload->type;
+								CMI_world.objects[CMI_eventPayload(i).newObjectPayload->id].dimensionMap = CMI_eventPayload(i).newObjectPayload->dimensionMap;
 							} break;
 						}
 					} break;
+
+					// Quit client
 					case CMI__CTRL_FUNC__QUIT: {
+						// Disconnect from Server
+						// INDEV
+
+						// Return
 						printf("\n");
 						return 0;
 					}
@@ -137,8 +152,6 @@ int main(int argc, char* argv[]) {
 	client->controlRet = 0;
 
 	client->exitFlag = false;
-
-	client->d = 0;
 
 	// - Interpreting arguments
 	printf("[Client Setup]: Interpreting argumentss...\n");
